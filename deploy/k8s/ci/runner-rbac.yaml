@@ -1,0 +1,123 @@
+# ============================================================
+# Droits Kubernetes du runner GitHub Actions (principe du moindre privilège)
+# Le runner ne reçoit PAS le compte administrateur du cluster : il utilise le ServiceAccount
+# "github-deployer", qui ne peut agir QUE dans les 3 namespaces InfoLine.
+# Il ne peut ni lire les Secrets (mots de passe PostgreSQL), ni toucher à kube-system, ni à observability.
+# Installation (par l'administrateur, une seule fois) :  kubectl apply -f deploy/k8s/ci/runner-rbac.yaml
+# ============================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: infoline-ci
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: github-deployer
+  namespace: infoline-ci
+---
+# Jeton longue durée du ServiceAccount (lu par scripts/make-runner-kubeconfig.sh)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: github-deployer-token
+  namespace: infoline-ci
+  annotations:
+    kubernetes.io/service-account.name: github-deployer
+type: kubernetes.io/service-account-token
+---
+# Ce que le pipeline a le droit de faire DANS un namespace InfoLine
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: infoline-deployer
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "replicasets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["services", "configmaps", "persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["batch"]
+    resources: ["cronjobs", "jobs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses", "networkpolicies"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  # Pods : lecture + pod temporaire des smoke tests (créé puis supprimé)
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/log", "pods/attach"]
+    verbs: ["get", "create"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list", "watch"]
+  # Secrets : AUCUN droit (les mots de passe sont créés par l'administrateur avec create-secrets.sh)
+---
+# Le pipeline peut lire/mettre à jour UNIQUEMENT les 3 namespaces InfoLine (pas les créer, pas les supprimer)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: infoline-namespaces
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    resourceNames: ["infoline-test", "infoline-staging", "infoline-prod"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: github-deployer-namespaces
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: infoline-namespaces
+subjects:
+  - kind: ServiceAccount
+    name: github-deployer
+    namespace: infoline-ci
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-deployer
+  namespace: infoline-test
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: infoline-deployer
+subjects:
+  - kind: ServiceAccount
+    name: github-deployer
+    namespace: infoline-ci
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-deployer
+  namespace: infoline-staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: infoline-deployer
+subjects:
+  - kind: ServiceAccount
+    name: github-deployer
+    namespace: infoline-ci
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-deployer
+  namespace: infoline-prod
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: infoline-deployer
+subjects:
+  - kind: ServiceAccount
+    name: github-deployer
+    namespace: infoline-ci
