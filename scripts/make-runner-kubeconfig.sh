@@ -10,6 +10,12 @@ TOKEN=$(kubectl -n infoline-ci get secret github-deployer-token -o jsonpath='{.d
 CA=$(kubectl -n infoline-ci get secret github-deployer-token -o jsonpath='{.data.ca\.crt}')
 SERVER=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 
+# Garde-fou (incident du 06/12) : si kubectl n'a pas pu lire le cluster, on s'arrête au lieu d'écrire un fichier vide
+if [[ -z "$TOKEN" || -z "$CA" || -z "$SERVER" ]]; then
+  echo "ERREUR : impossible de lire le jeton, le certificat ou l'adresse du cluster. Vérifier : kubectl get nodes (KUBECONFIG ?)" >&2
+  exit 1
+fi
+
 TMP=$(mktemp)
 cat > "$TMP" <<KCFG
 apiVersion: v1
