@@ -6,15 +6,16 @@
 #                                     └─► TEST ─► STAGING ─► (validation manuelle) ─► PROD
 #   Une étape échoue  ──► le pipeline s'arrête  ──► une issue GitHub est ouverte automatiquement
 #
-#   Pull request : seulement les tests (aucune image, aucun déploiement).
+#   Pull request ou autre branche que main : seulement les tests (aucune image, aucun déploiement).
 # ============================================================
 name: CI-CD InfoLine
 
 on:
   push:
-    branches: [main]
+    branches: [main, rattrapage]   # sur rattrapage : tests uniquement (pas d'image, pas de déploiement)
   pull_request:
     branches: [main]
+  workflow_dispatch: {}            # lancement manuel depuis l'onglet Actions
 
 # Droits minimum du jeton automatique GITHUB_TOKEN
 permissions:
@@ -79,7 +80,7 @@ jobs:
   build-images:
     name: Images Docker -> GHCR
     needs: [test-api, test-front]
-    if: github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
@@ -163,7 +164,7 @@ jobs:
   report-failure:
     name: Signaler l'échec aux développeurs
     needs: [test-api, test-front, build-images, deploy-test, deploy-staging, deploy-prod]
-    if: failure() && github.event_name == 'push'
+    if: failure() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Ouvrir une issue GitHub
