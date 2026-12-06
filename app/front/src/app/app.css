@@ -14,3 +14,5 @@ th, td { text-align: left; padding: .5rem; border-bottom: 1px solid #e4e7eb; ver
 .status.OPEN { background: #fef3c7; }
 .status.IN_PROGRESS { background: #dbeafe; }
 .status.RESOLVED { background: #dcfce7; }
+.summary { display: flex; gap: .5rem; flex-wrap: wrap; }
+.summary span { padding: .2rem .6rem; border-radius: 999px; font-size: .9rem; font-weight: 600; }

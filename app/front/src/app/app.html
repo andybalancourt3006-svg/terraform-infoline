@@ -30,6 +30,11 @@
 
   <section class="card">
     <h2>Tickets ({{ tickets().length }})</h2>
+    <p class="summary" data-testid="summary">
+      @for (s of statuses; track s) {
+        <span [class]="'status ' + s">{{ statusLabels[s] }} : {{ counts()[s] }}</span>
+      }
+    </p>
     @if (tickets().length === 0) {
       <p>Aucun ticket pour le moment.</p>
     } @else {

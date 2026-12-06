@@ -58,6 +58,21 @@ describe('App', () => {
     expect(rows[0].textContent).toContain('Imprimante HS');
   });
 
+  it('v1.1 : affiche le nombre de tickets par statut', () => {
+    const fixture = start();
+    http.expectOne('/api/version').flush({ version: 'dev', environment: 'local' });
+    http.expectOne('/api/tickets').flush([
+      { id: 1, title: 'A', description: null, status: 'OPEN', createdAt: '2026-12-06T10:00:00Z' },
+      { id: 2, title: 'B', description: null, status: 'OPEN', createdAt: '2026-12-06T10:00:00Z' },
+      { id: 3, title: 'C', description: null, status: 'RESOLVED', createdAt: '2026-12-06T10:00:00Z' },
+    ]);
+    fixture.detectChanges();
+    const summary = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="summary"]')?.textContent ?? '';
+    expect(summary).toContain('Ouvert : 2');
+    expect(summary).toContain('En cours : 0');
+    expect(summary).toContain('Résolu : 1');
+  });
+
   it('refuse de créer un ticket sans titre (aucune requête envoyée)', () => {
     const fixture = start();
     http.expectOne('/api/version').flush({ version: 'dev', environment: 'local' });

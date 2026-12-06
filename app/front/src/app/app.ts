@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AppVersion, Ticket, TicketService, TicketStatus } from './ticket.service';
@@ -13,11 +13,18 @@ export class App implements OnInit {
   private readonly api = inject(TicketService);
 
   /** Version du frontend, modifiée à chaque livraison pour la démonstration. */
-  protected readonly frontVersion = '1.0.0';
+  protected readonly frontVersion = '1.1.0';
 
   protected readonly tickets = signal<Ticket[]>([]);
   protected readonly backend = signal<AppVersion | null>(null);
   protected readonly error = signal<string | null>(null);
+
+  /** v1.1 : nombre de tickets par statut, recalculé automatiquement quand la liste change. */
+  protected readonly counts = computed(() => {
+    const c: Record<TicketStatus, number> = { OPEN: 0, IN_PROGRESS: 0, RESOLVED: 0 };
+    for (const t of this.tickets()) c[t.status]++;
+    return c;
+  });
 
   protected title = '';
   protected description = '';
