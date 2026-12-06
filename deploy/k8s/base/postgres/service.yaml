@@ -1,0 +1,12 @@
+# Nom DNS interne de la base : postgres.<namespace>.svc.cluster.local (port 5432).
+# Type ClusterIP : joignable uniquement depuis l'intérieur du cluster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  selector:
+    app: postgres
+  ports:
+    - port: 5432
+      targetPort: postgres

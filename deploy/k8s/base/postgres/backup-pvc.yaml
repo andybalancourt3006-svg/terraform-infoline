@@ -1,0 +1,10 @@
+# Disque séparé pour les sauvegardes (distinct du disque de la base).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-backups
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi

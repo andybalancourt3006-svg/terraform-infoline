@@ -1,0 +1,66 @@
+# PostgreSQL : StatefulSet = pod avec une identité stable et SON PROPRE disque persistant.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+spec:
+  serviceName: postgres
+  replicas: 1                      # pas de réplication dans ce projet (limite documentée)
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          ports:
+            - containerPort: 5432
+              name: postgres
+          env:
+            - name: POSTGRES_DB
+              value: infoline
+            - name: POSTGRES_USER
+              value: postgres
+            - name: PGDATA                       # sous-dossier : évite le conflit avec "lost+found"
+              value: /var/lib/postgresql/data/pgdata
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: infoline-db, key: admin-password } }
+            - name: DB_OWNER_PASSWORD
+              valueFrom: { secretKeyRef: { name: infoline-db, key: owner-password } }
+            - name: DB_APP_PASSWORD
+              valueFrom: { secretKeyRef: { name: infoline-db, key: app-password } }
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+          readinessProbe:
+            exec: { command: ["pg_isready", "-U", "postgres", "-d", "infoline"] }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            exec: { command: ["pg_isready", "-U", "postgres", "-d", "infoline"] }
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits:   { cpu: 500m, memory: 256Mi }
+      volumes:
+        - name: init
+          configMap:
+            name: postgres-init
+            defaultMode: 0755
+  # Un PVC est créé automatiquement pour le pod (data-postgres-0), via la StorageClass par défaut
+  # (local-path dans K3s). Il n'est PAS supprimé si le pod ou le StatefulSet est supprimé.
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi

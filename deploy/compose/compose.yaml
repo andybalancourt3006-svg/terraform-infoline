@@ -1,0 +1,63 @@
+# ============================================================
+# InfoLine Helpdesk — environnement de développement local (Docker Compose)
+# Lancement :  docker compose up -d --build     (depuis le dossier deploy/compose)
+# Application : http://localhost:8080
+# ============================================================
+name: infoline
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: infoline
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?à définir dans .env}
+      DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:?à définir dans .env}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?à définir dans .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data              # volume nommé : les tickets survivent au conteneur
+      - ../k8s/base/postgres/init-roles.sh:/docker-entrypoint-initdb.d/10-init-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d infoline"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [backend]                               # la base n'est PAS publiée sur le PC
+
+  api:
+    build: ../../app/api
+    image: infoline-api:local
+    environment:
+      DB_HOST: db
+      DB_NAME: infoline
+      DB_USER: infoline_app
+      DB_PASSWORD: ${DB_APP_PASSWORD}
+      SPRING_FLYWAY_USER: infoline_owner             # les migrations utilisent le compte propriétaire
+      SPRING_FLYWAY_PASSWORD: ${DB_OWNER_PASSWORD}
+      APP_VERSION: local
+      APP_ENVIRONMENT: dev-compose
+    depends_on:
+      db:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
+    networks: [backend, frontend]
+
+  front:
+    build: ../../app/front
+    image: infoline-front:local
+    ports:
+      - "8080:8080"                                   # seul le front est accessible depuis le navigateur
+    depends_on: [api]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 64M }
+    networks: [frontend]
+
+volumes:
+  db-data:
+
+networks:
+  backend:     # front ne peut pas joindre la base : il n'est pas sur ce réseau
+  frontend:

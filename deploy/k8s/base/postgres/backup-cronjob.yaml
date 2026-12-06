@@ -1,0 +1,47 @@
+# Sauvegarde automatique : chaque nuit à 2 h, pg_dump de la base vers le disque de sauvegarde.
+# Rotation : les sauvegardes de plus de 7 jours sont supprimées.  =>  RPO = 24 h maximum.
+# Lancer une sauvegarde à la main :  kubectl create job -n <ns> --from=cronjob/postgres-backup backup-manuel
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup
+spec:
+  schedule: "0 2 * * *"
+  timeZone: "Europe/Paris"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app: postgres-backup
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: pg-dump
+              image: postgres:17-alpine
+              env:
+                - name: PGPASSWORD
+                  valueFrom: { secretKeyRef: { name: infoline-db, key: owner-password } }
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -e
+                  FILE=/backups/infoline-$(date +%Y%m%d-%H%M%S).dump
+                  pg_dump -h postgres -U infoline_owner -d infoline -Fc -f "$FILE"
+                  echo "BACKUP_OK file=$FILE size=$(du -h "$FILE" | cut -f1)"
+                  find /backups -name 'infoline-*.dump' -mtime +7 -print -delete
+              volumeMounts:
+                - name: backups
+                  mountPath: /backups
+              resources:
+                requests: { cpu: 10m, memory: 32Mi }
+                limits:   { cpu: 200m, memory: 128Mi }
+          volumes:
+            - name: backups
+              persistentVolumeClaim:
+                claimName: postgres-backups

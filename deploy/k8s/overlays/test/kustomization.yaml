@@ -1,0 +1,40 @@
+# ============================================================
+# Overlay "test" : reprend la base et ne change QUE ce qui suit.
+# Déploiement :  kubectl apply -k deploy/k8s/overlays/test
+# ============================================================
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: infoline-test
+
+resources:
+  - namespace.yaml
+  - ../../base
+
+configMapGenerator:
+  - name: infoline-config
+    literals:
+      - APP_ENVIRONMENT=test
+
+replicas:
+  - name: api
+    count: 1
+  - name: front
+    count: 1
+
+patches:
+  - target: { kind: Ingress, name: infoline }
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: test.infoline.localhost
+
+# Tag mis à jour automatiquement par le pipeline (kustomize edit set image).
+# "local" = image importée à la main dans K3s avant la mise en place du pipeline.
+images:
+  - name: infoline-api
+    newName: ghcr.io/andybalancourt3006-svg/infoline-api
+    newTag: local
+  - name: infoline-front
+    newName: ghcr.io/andybalancourt3006-svg/infoline-front
+    newTag: local

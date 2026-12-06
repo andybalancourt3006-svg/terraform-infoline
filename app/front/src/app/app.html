@@ -1,0 +1,61 @@
+<header>
+  <h1>InfoLine Helpdesk</h1>
+  <p class="subtitle">Déclaration et suivi des incidents informatiques</p>
+  <p class="version" data-testid="version">
+    Front v{{ frontVersion }}
+    @if (backend(); as b) {
+      · API {{ b.version }} · environnement <strong>{{ b.environment }}</strong>
+    } @else {
+      · API indisponible
+    }
+  </p>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Nouveau ticket</h2>
+    <form (ngSubmit)="create()">
+      <label>Titre
+        <input name="title" [(ngModel)]="title" maxlength="120" placeholder="Ex. : imprimante du 2e étage hors service" />
+      </label>
+      <label>Description
+        <textarea name="description" [(ngModel)]="description" rows="3" maxlength="2000"></textarea>
+      </label>
+      <button type="submit">Créer le ticket</button>
+    </form>
+    @if (error()) {
+      <p class="error" role="alert">{{ error() }}</p>
+    }
+  </section>
+
+  <section class="card">
+    <h2>Tickets ({{ tickets().length }})</h2>
+    @if (tickets().length === 0) {
+      <p>Aucun ticket pour le moment.</p>
+    } @else {
+      <table>
+        <thead>
+          <tr><th>#</th><th>Titre</th><th>Description</th><th>Créé le</th><th>Statut</th></tr>
+        </thead>
+        <tbody>
+          @for (t of tickets(); track t.id) {
+            <tr>
+              <td>{{ t.id }}</td>
+              <td>{{ t.title }}</td>
+              <td>{{ t.description }}</td>
+              <td>{{ t.createdAt | date: 'dd/MM/yyyy HH:mm' }}</td>
+              <td>
+                <select [ngModel]="t.status" (ngModelChange)="changeStatus(t, $event)" [name]="'status-' + t.id"
+                        [class]="'status ' + t.status">
+                  @for (s of statuses; track s) {
+                    <option [value]="s">{{ statusLabels[s] }}</option>
+                  }
+                </select>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+  </section>
+</main>

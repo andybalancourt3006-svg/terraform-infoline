@@ -1,0 +1,18 @@
+# Ingress : point d'entrée HTTP unique (Traefik, fourni avec K3s).
+# Le nom d'hôte (test./staging./ ...infoline.localhost) est défini par chaque overlay.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: infoline
+spec:
+  rules:
+    - host: HOST_DEFINI_PAR_OVERLAY
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: front
+                port:
+                  number: 80

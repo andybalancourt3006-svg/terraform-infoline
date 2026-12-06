@@ -1,0 +1,75 @@
+# ============================================================
+# API Spring Boot : Deployment (les pods) + Service (adresse stable "api")
+# ============================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5            # garde 5 anciennes versions pour pouvoir faire un rollback
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0              # on n'arrête jamais l'ancienne version avant que la nouvelle soit prête
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+    spec:
+      containers:
+        - name: api
+          image: infoline-api        # remplacé par ghcr.io/...:sha-xxxxxxx (overlay / pipeline)
+          ports:
+            - containerPort: 8080
+              name: http
+          envFrom:
+            - configMapRef:
+                name: infoline-config      # APP_ENVIRONMENT (test / staging / prod)
+          env:
+            - name: DB_HOST
+              value: postgres
+            - name: DB_NAME
+              value: infoline
+            - name: DB_USER
+              value: infoline_app
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: infoline-db, key: app-password } }
+            - name: SPRING_FLYWAY_USER
+              value: infoline_owner
+            - name: SPRING_FLYWAY_PASSWORD
+              valueFrom: { secretKeyRef: { name: infoline-db, key: owner-password } }
+            - name: LOGGING_STRUCTURED_FORMAT_CONSOLE   # logs JSON (format ECS) lisibles par Elasticsearch
+              value: ecs
+          # Readiness : "es-tu prêt à recevoir du trafic ?"  (sinon le Service ne t'envoie rien)
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            failureThreshold: 3
+          # Liveness : "es-tu encore vivant ?"  (sinon Kubernetes redémarre le conteneur)
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            failureThreshold: 3
+          # Requests = réservé pour planifier le pod ; limits = plafond à ne pas dépasser
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits:   { cpu: "1",  memory: 512Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+spec:
+  type: ClusterIP
+  selector:
+    app: api
+  ports:
+    - port: 8080
+      targetPort: http

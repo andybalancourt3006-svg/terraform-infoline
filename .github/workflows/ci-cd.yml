@@ -1,0 +1,184 @@
+# ============================================================
+# Pipeline CI/CD InfoLine Helpdesk
+#
+#   push sur main ──► tests API ─┐
+#                    tests front ─┴─► images Docker (GHCR, tag sha-xxxxxxx)
+#                                     └─► TEST ─► STAGING ─► (validation manuelle) ─► PROD
+#   Une étape échoue  ──► le pipeline s'arrête  ──► une issue GitHub est ouverte automatiquement
+#
+#   Pull request : seulement les tests (aucune image, aucun déploiement).
+# ============================================================
+name: CI-CD InfoLine
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Droits minimum du jeton automatique GITHUB_TOKEN
+permissions:
+  contents: read
+  packages: write     # publier les images dans GHCR
+  issues: write       # ouvrir une issue en cas d'échec
+
+# Jamais deux déploiements en même temps
+concurrency:
+  group: infoline-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_API: ghcr.io/${{ github.repository_owner }}/infoline-api
+  IMAGE_FRONT: ghcr.io/${{ github.repository_owner }}/infoline-front
+
+jobs:
+  # ---------------------------------------------------------- CI
+  test-api:
+    name: Tests API (JUnit + PostgreSQL)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      # Testcontainers démarre un vrai PostgreSQL 17 grâce au Docker du runner GitHub
+      - name: Compilation + tests unitaires + tests d'intégration
+        run: mvn -B verify
+      - name: Rapport de tests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapports-tests-api
+          path: app/api/target/surefire-reports/
+
+  test-front:
+    name: Tests front (Vitest) + build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app/front
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"       # Angular 21 exige Node 20.19+, 22.12+ ou 24+
+          cache: npm
+          cache-dependency-path: app/front/package-lock.json
+      - run: npm ci
+      - name: Tests unitaires
+        run: npx ng test --watch=false
+      - name: Build de production
+        run: npm run build
+
+  # ---------------------------------------------------------- Images
+  build-images:
+    name: Images Docker -> GHCR
+    needs: [test-api, test-front]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Calcul du tag (sha court du commit)
+        id: meta
+        run: echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image API
+        uses: docker/build-push-action@v6
+        with:
+          context: app/api
+          push: true
+          build-args: APP_VERSION=${{ steps.meta.outputs.tag }}
+          tags: ${{ env.IMAGE_API }}:${{ steps.meta.outputs.tag }}
+      - name: Image front
+        uses: docker/build-push-action@v6
+        with:
+          context: app/front
+          push: true
+          tags: ${{ env.IMAGE_FRONT }}:${{ steps.meta.outputs.tag }}
+      - name: Résumé
+        run: |
+          echo "### Images publiées" >> "$GITHUB_STEP_SUMMARY"
+          echo "- ${IMAGE_API}:${{ steps.meta.outputs.tag }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- ${IMAGE_FRONT}:${{ steps.meta.outputs.tag }}" >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------- CD
+  # Les 3 déploiements tournent sur le runner auto-hébergé installé à côté du cluster K3s.
+  # Le runner ouvre lui-même une connexion sortante vers GitHub : l'API Kubernetes n'est jamais exposée.
+  deploy-test:
+    name: Déploiement TEST
+    needs: build-images
+    runs-on: [self-hosted, infoline]
+    environment:
+      name: test
+      url: http://test.infoline.localhost
+    steps:
+      - uses: actions/checkout@v4
+      - name: Déployer la version
+        run: ./scripts/deploy.sh test "${{ needs.build-images.outputs.tag }}"
+      - name: Tests de fumée
+        run: ./scripts/smoke-test.sh test "${{ needs.build-images.outputs.tag }}"
+
+  deploy-staging:
+    name: Déploiement STAGING (préproduction)
+    needs: [build-images, deploy-test]
+    runs-on: [self-hosted, infoline]
+    environment:
+      name: staging
+      url: http://staging.infoline.localhost
+    steps:
+      - uses: actions/checkout@v4
+      - name: Promotion de la MÊME image vers staging
+        run: ./scripts/deploy.sh staging "${{ needs.build-images.outputs.tag }}"
+      - name: Tests de fumée
+        run: ./scripts/smoke-test.sh staging "${{ needs.build-images.outputs.tag }}"
+
+  deploy-prod:
+    name: Déploiement PROD
+    needs: [build-images, deploy-staging]
+    runs-on: [self-hosted, infoline]
+    # L'environnement "production" est protégé dans GitHub (Settings > Environments) :
+    # un relecteur doit cliquer sur "Approve" avant que ce job démarre.
+    environment:
+      name: production
+      url: http://infoline.localhost
+    steps:
+      - uses: actions/checkout@v4
+      - name: Déployer en production
+        run: ./scripts/deploy.sh prod "${{ needs.build-images.outputs.tag }}"
+      - name: Vérification (lecture seule, sans créer de données)
+        run: ./scripts/smoke-test.sh prod "${{ needs.build-images.outputs.tag }}" lecture-seule
+
+  # ---------------------------------------------------------- Remontée des dysfonctionnements
+  report-failure:
+    name: Signaler l'échec aux développeurs
+    needs: [test-api, test-front, build-images, deploy-test, deploy-staging, deploy-prod]
+    if: failure() && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ouvrir une issue GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh issue create \
+            --title "Échec du pipeline sur ${GITHUB_SHA::7}" \
+            --label "bug" \
+            --body "Le pipeline a échoué pour le commit ${GITHUB_SHA::7} (auteur : ${{ github.actor }}).
+          Message du commit : ${{ github.event.head_commit.message }}
+
+          Détail des étapes et des logs : ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          La version en échec n'a pas été promue vers l'environnement suivant." \
+          || gh issue create --title "Échec du pipeline sur ${GITHUB_SHA::7}" \
+               --body "Logs : ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

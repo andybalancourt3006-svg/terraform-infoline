@@ -1,0 +1,28 @@
+# Configuration Nginx du conteneur front.
+# Le fichier est un "template" : au démarrage, l'image officielle Nginx remplace ${API_UPSTREAM}
+# par la valeur de la variable d'environnement (par défaut http://api:8080 = nom du Service).
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Appels API : relayés vers le conteneur / Service "api"
+    location /api/ {
+        proxy_pass ${API_UPSTREAM};
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    # Santé du conteneur front (sonde Kubernetes)
+    location = /healthz {
+        access_log off;
+        return 200 "ok\n";
+    }
+
+    # Application Angular : toute URL inconnue renvoie index.html
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
