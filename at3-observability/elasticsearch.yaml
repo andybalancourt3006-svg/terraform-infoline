@@ -1,48 +1,59 @@
+# Elasticsearch 8.19 (version supportée par Elastic jusqu'en juillet 2027 ; 7.17 n'est plus supportée).
+# Un seul nœud : suffisant pour la démonstration, avec ses limites (pas de haute disponibilité).
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: elasticsearch
-  namespace: observability
 spec:
+  serviceName: elasticsearch
   replicas: 1
   selector:
-    matchLabels:
-      app: elasticsearch
+    matchLabels: { app: elasticsearch }
   template:
     metadata:
-      labels:
-        app: elasticsearch
+      labels: { app: elasticsearch }
     spec:
+      securityContext:
+        fsGroup: 1000                  # l'image tourne avec l'utilisateur 1000 : il doit pouvoir écrire sur le volume
       containers:
         - name: elasticsearch
-          image: docker.elastic.co/elasticsearch/elasticsearch:7.17.18
+          image: docker.elastic.co/elasticsearch/elasticsearch:8.19.26
           ports:
-            - containerPort: 9200
+            - { containerPort: 9200, name: http }
           env:
-            - name: discovery.type
-              value: single-node
-            - name: ES_JAVA_OPTS
-              value: "-Xms256m -Xmx256m"
-            - name: xpack.security.enabled
-              value: "false"
-            - name: node.store.allow_mmap
-              value: "false"
+            - { name: discovery.type, value: single-node }
+            - { name: ES_JAVA_OPTS, value: "-Xms1g -Xmx1g" }      # tas Java = environ la moitié de la limite mémoire
+            - { name: node.store.allow_mmap, value: "false" }      # évite de modifier vm.max_map_count sous WSL
+            # Sécurité activée : authentification obligatoire (utilisateurs + rôles).
+            - { name: xpack.security.enabled, value: "true" }
+            # Limite assumée : HTTP sans TLS, trafic interne au cluster uniquement (protégé par la NetworkPolicy).
+            - { name: xpack.security.http.ssl.enabled, value: "false" }
+            - { name: xpack.security.transport.ssl.enabled, value: "false" }
+            - name: ELASTIC_PASSWORD     # mot de passe du super-utilisateur "elastic", lu dans un Secret
+              valueFrom: { secretKeyRef: { name: elastic-credentials, key: elastic-password } }
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "curl -s -u elastic:$ELASTIC_PASSWORD 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=2s' | grep -q cluster_name"]
+            initialDelaySeconds: 30
+            periodSeconds: 10
           resources:
-            requests:
-              cpu: "100m"
-              memory: "512Mi"
-            limits:
-              cpu: "500m"
-              memory: "768Mi"
+            requests: { cpu: 250m, memory: 2Gi }
+            limits:   { cpu: "2",  memory: 2Gi }
+          volumeMounts:
+            - { name: data, mountPath: /usr/share/elasticsearch/data }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests: { storage: 5Gi }
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: elasticsearch
-  namespace: observability
 spec:
-  selector:
-    app: elasticsearch
+  selector: { app: elasticsearch }
   ports:
-    - port: 9200
-      targetPort: 9200
+    - { port: 9200, targetPort: http, name: http }

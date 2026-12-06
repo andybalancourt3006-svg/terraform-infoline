@@ -25,7 +25,7 @@ Chaque namespace : front (Nginx) ─► api (Spring Boot) ─► postgres (State
 | `scripts/` | Secrets, déploiement, smoke tests, sauvegarde, restauration |
 | `.github/workflows/ci-cd.yml` | Pipeline CI/CD |
 | `at1-iac/` | Terraform AWS (AT1) |
-| `at3-observability/` | Elasticsearch / Kibana (AT3) |
+| `at3-observability/` | Logs centralisés (AT3) : Fluent Bit 5.2 → Elasticsearch 8.19 → Kibana 8.19, déployés par `kubectl apply -k` |
 
 ## Démarrage rapide (poste développeur)
 

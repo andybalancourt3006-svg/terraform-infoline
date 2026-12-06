@@ -1,0 +1,27 @@
+# AT3 — Observabilité de l'application InfoLine (logs centralisés)
+#   Fluent Bit (DaemonSet)  ->  Elasticsearch 8.19  ->  Kibana 8.19
+# Déployé par l'administrateur (andyb), PAS par le pipeline applicatif :
+# c'est un composant de plateforme partagé par les 3 environnements.
+#   Prérequis : ./scripts/create-observability-secrets.sh
+#   Déploiement : kubectl apply -k at3-observability
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: observability
+labels:
+  - pairs: { app.kubernetes.io/part-of: infoline-observability }
+    includeSelectors: false
+    includeTemplates: true
+resources:
+  - namespace.yaml
+  - elasticsearch.yaml
+  - es-setup-job.yaml
+  - kibana.yaml
+  - fluent-bit.yaml
+  - networkpolicy.yaml
+configMapGenerator:
+  - name: fluent-bit-config
+    files:
+      - fluent-bit/fluent-bit.yaml
+  - name: es-setup-script
+    files:
+      - es-setup/setup.sh

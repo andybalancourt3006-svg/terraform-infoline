@@ -1,0 +1,16 @@
+# Seuls Fluent Bit (écriture), Kibana (lecture) et le Job de configuration peuvent joindre Elasticsearch.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: elasticsearch-allow-clients
+spec:
+  podSelector:
+    matchLabels: { app: elasticsearch }
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: fluent-bit } }
+        - podSelector: { matchLabels: { app: kibana } }
+        - podSelector: { matchLabels: { app: es-setup } }
+      ports:
+        - port: 9200

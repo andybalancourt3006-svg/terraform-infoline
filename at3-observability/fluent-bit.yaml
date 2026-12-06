@@ -1,0 +1,63 @@
+# Fluent Bit 5.2 en DaemonSet : un pod par nœud, qui lit les fichiers de logs des conteneurs du nœud.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: fluent-bit
+---
+# Lecture seule des pods et namespaces : nécessaire au filtre "kubernetes" pour enrichir les logs.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: fluent-bit-read
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "namespaces"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: fluent-bit-read
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: fluent-bit-read }
+subjects:
+  - { kind: ServiceAccount, name: fluent-bit, namespace: observability }
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: fluent-bit
+spec:
+  selector:
+    matchLabels: { app: fluent-bit }
+  template:
+    metadata:
+      labels: { app: fluent-bit }
+    spec:
+      serviceAccountName: fluent-bit
+      containers:
+        - name: fluent-bit
+          image: fluent/fluent-bit:5.2.1
+          args: ["-c", "/fluent-bit/etc/conf/fluent-bit.yaml"]
+          env:
+            - name: FLUENTBIT_PASSWORD
+              valueFrom: { secretKeyRef: { name: elastic-credentials, key: fluentbit-password } }
+          ports:
+            - { containerPort: 2020, name: http }
+          livenessProbe:
+            httpGet: { path: /api/v1/health, port: http }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits:   { cpu: 200m, memory: 128Mi }
+          volumeMounts:
+            - { name: config, mountPath: /fluent-bit/etc/conf }
+            - { name: varlog, mountPath: /var/log, readOnly: true }       # logs des conteneurs (lecture seule)
+            - { name: state,  mountPath: /var/fluent-bit/state }          # position de lecture
+      volumes:
+        - name: config
+          configMap: { name: fluent-bit-config }
+        - name: varlog
+          hostPath: { path: /var/log }
+        - name: state
+          hostPath: { path: /var/fluent-bit/state, type: DirectoryOrCreate }

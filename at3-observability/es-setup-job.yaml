@@ -1,0 +1,32 @@
+# Configuration initiale d'Elasticsearch (idempotente : peut être relancée sans risque).
+# - mot de passe de l'utilisateur interne kibana_system
+# - rôle + utilisateur "fluentbit" qui peut SEULEMENT écrire dans les index infoline-*  (moindre privilège)
+# - rétention : les index de logs sont supprimés après 7 jours (ILM)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: es-setup
+spec:
+  backoffLimit: 10
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels: { app: es-setup }
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: setup
+          image: curlimages/curl:8.11.1
+          command: ["sh", "/scripts/setup.sh"]
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom: { secretKeyRef: { name: elastic-credentials, key: elastic-password } }
+            - name: KIBANA_PASSWORD
+              valueFrom: { secretKeyRef: { name: elastic-credentials, key: kibana-password } }
+            - name: FLUENTBIT_PASSWORD
+              valueFrom: { secretKeyRef: { name: elastic-credentials, key: fluentbit-password } }
+          volumeMounts:
+            - { name: script, mountPath: /scripts }
+      volumes:
+        - name: script
+          configMap: { name: es-setup-script }

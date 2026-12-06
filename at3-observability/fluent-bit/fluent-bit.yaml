@@ -1,0 +1,48 @@
+# Configuration Fluent Bit (format YAML).
+# Chemin d'un log : fichier du conteneur -> tail -> métadonnées Kubernetes -> Elasticsearch
+service:
+  flush: 5
+  log_level: info
+  http_server: on            # sonde de santé sur :2020/api/v1/health
+  http_listen: 0.0.0.0
+  http_port: 2020
+  health_check: on
+
+pipeline:
+  inputs:
+    # On ne lit QUE les logs des conteneurs "api" des 3 namespaces InfoLine.
+    # Nom des fichiers : <pod>_<namespace>_<conteneur>-<id>.log
+    - name: tail
+      tag: kube.*
+      path: /var/log/containers/api-*_infoline-*_api-*.log
+      multiline.parser: cri          # format des logs de containerd (utilisé par K3s)
+      db: /var/fluent-bit/state/tail-api.db   # mémorise la position de lecture (pas de doublons au redémarrage)
+      read_from_head: true
+      mem_buf_limit: 5MB
+      skip_long_lines: on
+      refresh_interval: 10
+
+  filters:
+    # Ajoute namespace, pod, labels... et décode le JSON ECS écrit par Spring Boot.
+    - name: kubernetes
+      match: kube.*
+      kube_tag_prefix: kube.var.log.containers.
+      merge_log: on
+      merge_log_key: app             # champs du log applicatif rangés sous "app" (app.message, app.log.level...)
+      keep_log: off
+      labels: on
+      annotations: off
+
+  outputs:
+    - name: es
+      match: kube.*
+      host: elasticsearch.observability.svc.cluster.local
+      port: 9200
+      http_user: fluentbit           # utilisateur limité à l'écriture dans infoline-*
+      http_passwd: ${FLUENTBIT_PASSWORD}
+      logstash_format: on            # un index par jour : infoline-AAAA.MM.JJ
+      logstash_prefix: infoline
+      suppress_type_name: on         # obligatoire avec Elasticsearch 8
+      replace_dots: on               # "app.kubernetes.io/name" -> "app_kubernetes_io/name" (évite les conflits de mapping)
+      trace_error: on                # affiche la réponse d'Elasticsearch en cas de rejet
+      retry_limit: 5
