@@ -14,21 +14,25 @@ MODE="${3:-complet}"
 NS="infoline-${ENV}"
 BASE="http://front.${NS}.svc.cluster.local"
 
+# Les lectures (GET) sont retentées 5 fois, 3 s d'écart : juste après un rolling update, le réseau
+# du cluster peut mettre quelques secondes à se stabiliser. Un vrai défaut échoue quand même.
+# La création (POST) n'est pas retentée, pour ne pas créer de doublons.
 SCRIPT=$(cat <<SH
 set -e
+GET="curl -fsS --max-time 10 --retry 5 --retry-delay 3 --retry-all-errors"
 echo "1) Version déployée"
-V=\$(curl -fsS ${BASE}/api/version); echo "   \$V"
+V=\$(\$GET ${BASE}/api/version); echo "   \$V"
 echo "\$V" | grep -q '"version":"${EXPECTED}"' || { echo "ÉCHEC : version attendue ${EXPECTED}"; exit 1; }
 echo "2) Page d'accueil"
-curl -fsS ${BASE}/ | grep -q "<app-root" || { echo "ÉCHEC : page Angular absente"; exit 1; }
+\$GET ${BASE}/ | grep -q "<app-root" || { echo "ÉCHEC : page Angular absente"; exit 1; }
 echo "3) Liste des tickets"
-curl -fsS ${BASE}/api/tickets >/dev/null
+\$GET ${BASE}/api/tickets >/dev/null
 if [ "${MODE}" != "lecture-seule" ]; then
   echo "4) Création d'un ticket de test"
-  curl -fsS -X POST -H 'Content-Type: application/json' \
+  curl -fsS --max-time 10 -X POST -H 'Content-Type: application/json' \
        -d '{"title":"[smoke-test] ${EXPECTED}","description":"Ticket créé automatiquement par le pipeline"}' \
        ${BASE}/api/tickets >/dev/null
-  curl -fsS ${BASE}/api/tickets | grep -q "smoke-test" || { echo "ÉCHEC : ticket non retrouvé"; exit 1; }
+  \$GET ${BASE}/api/tickets | grep -q "smoke-test" || { echo "ÉCHEC : ticket non retrouvé"; exit 1; }
 fi
 echo "SMOKE_TESTS_OK env=${ENV} version=${EXPECTED}"
 SH

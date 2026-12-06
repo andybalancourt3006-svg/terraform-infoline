@@ -10,6 +10,7 @@ server {
     # Appels API : relayés vers le conteneur / Service "api"
     location /api/ {
         proxy_pass ${API_UPSTREAM};
+        proxy_connect_timeout 5s;   # échouer vite si l'API est injoignable (défaut : 60 s)
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

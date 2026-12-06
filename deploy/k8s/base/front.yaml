@@ -26,6 +26,9 @@ spec:
           ports:
             - containerPort: 8080
               name: http
+          lifecycle:                       # même arrêt propre que l'API (voir api.yaml)
+            preStop:
+              sleep: { seconds: 10 }
           readinessProbe:
             httpGet: { path: /healthz, port: http }
             periodSeconds: 5

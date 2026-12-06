@@ -54,6 +54,13 @@ spec:
               valueFrom: { secretKeyRef: { name: infoline-db, key: owner-password } }
             - name: LOGGING_STRUCTURED_FORMAT_CONSOLE   # logs JSON (format ECS) lisibles par Elasticsearch
               value: ecs
+          # Arrêt propre (incident run #6) : quand Kubernetes arrête un ancien pod, il le retire du Service
+          # EN MÊME TEMPS qu'il lui envoie SIGTERM. Les règles réseau (kube-proxy) mettent quelques secondes
+          # à se mettre à jour : sans délai, des requêtes partent encore vers un pod déjà éteint (=> 504).
+          # On attend donc 10 s avant d'arrêter Java, le temps que plus aucun trafic ne lui soit envoyé.
+          lifecycle:
+            preStop:
+              sleep: { seconds: 10 }
           # Readiness : "es-tu prêt à recevoir du trafic ?"  (sinon le Service ne t'envoie rien)
           readinessProbe:
             httpGet: { path: /actuator/health/readiness, port: http }
