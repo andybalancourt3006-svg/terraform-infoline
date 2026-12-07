@@ -21,8 +21,16 @@ SCRIPT=$(cat <<SH
 set -e
 GET="curl -fsS --max-time 10 --retry 5 --retry-delay 3 --retry-all-errors"
 echo "1) Version déployée"
-V=\$(\$GET ${BASE}/api/version); echo "   \$V"
-echo "\$V" | grep -q '"version":"${EXPECTED}"' || { echo "ÉCHEC : version attendue ${EXPECTED}"; exit 1; }
+# Juste après le rolling update, un ancien pod en cours d'arrêt (preStop 10 s) peut encore répondre
+# quelques secondes avec l'ANCIENNE version (incident run #11). On réinterroge donc pendant 60 s maximum
+# jusqu'à obtenir la nouvelle version ; au-delà, c'est un vrai échec.
+OK=0
+for i in \$(seq 1 20); do
+  V=\$(\$GET ${BASE}/api/version); echo "   essai \$i : \$V"
+  if echo "\$V" | grep -q '"version":"${EXPECTED}"'; then OK=1; break; fi
+  sleep 3
+done
+[ "\$OK" = 1 ] || { echo "ÉCHEC : version attendue ${EXPECTED}"; exit 1; }
 echo "2) Page d'accueil"
 \$GET ${BASE}/ | grep -q "<app-root" || { echo "ÉCHEC : page Angular absente"; exit 1; }
 echo "3) Liste des tickets"
