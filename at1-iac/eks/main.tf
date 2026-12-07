@@ -17,7 +17,7 @@ module "vpc" {
   public_subnets  = ["10.0.101.0/24", "10.0.102.0/24"] # NAT et futurs load balancers
 
   enable_nat_gateway = true
-  single_nat_gateway = true   # une seule passerelle NAT : moins cher, mais pas de haute disponibilité
+  single_nat_gateway = true # une seule passerelle NAT : moins cher, mais pas de haute disponibilité
 
   # Étiquettes attendues par Kubernetes pour placer les load balancers
   public_subnet_tags  = { "kubernetes.io/role/elb" = 1 }

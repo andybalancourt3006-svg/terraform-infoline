@@ -17,7 +17,7 @@ variable "kubernetes_version" {
 
 variable "node_instance_type" {
   type    = string
-  default = "t3.medium"   # 2 vCPU / 4 Go : l'application + PostgreSQL tiennent sur 2 nœuds
+  default = "t3.medium" # 2 vCPU / 4 Go : l'application + PostgreSQL tiennent sur 2 nœuds
 }
 
 variable "node_count" {
