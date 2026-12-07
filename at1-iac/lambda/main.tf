@@ -14,11 +14,5 @@ resource "aws_lambda_function" "infoline_lambda" {
   filename         = data.archive_file.lambda_zip.output_path
   source_code_hash = data.archive_file.lambda_zip.output_base64sha256
 
-  tags = {
-    Project   = "InfoLine"
-    ManagedBy = "Terraform"
-    ECF       = "DevOps"
-  }
-
   depends_on = [aws_iam_role_policy_attachment.lambda_basic_exec]
 }

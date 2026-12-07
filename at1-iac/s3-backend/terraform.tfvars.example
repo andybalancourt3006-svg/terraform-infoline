@@ -1,0 +1,2 @@
+# Copier en terraform.tfvars (fichier ignoré par Git) et adapter.
+bucket_name = "infoline-tfstate-CHANGER-MOI"

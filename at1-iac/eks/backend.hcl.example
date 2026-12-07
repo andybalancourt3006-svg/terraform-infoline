@@ -1,0 +1,6 @@
+# Copier en backend.hcl (fichier ignoré par Git) et adapter.
+bucket       = "infoline-tfstate-CHANGER-MOI"
+key          = "eks/terraform.tfstate"
+region       = "eu-west-1"
+use_lockfile = true   # verrou : deux personnes ne peuvent pas modifier l'infrastructure en même temps
+encrypt      = true

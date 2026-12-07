@@ -1,0 +1,14 @@
+# Depuis Kubernetes 1.30, EKS ne crée plus de StorageClass par défaut.
+# Celle-ci joue sur EKS le rôle de "local-path" sur K3s : les PVC de PostgreSQL l'utilisent sans changer les manifestes.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gp3
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: ebs.csi.aws.com
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Delete
+parameters:
+  type: gp3
+  encrypted: "true"

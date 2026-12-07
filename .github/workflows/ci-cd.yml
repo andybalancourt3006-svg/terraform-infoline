@@ -1,7 +1,8 @@
 # ============================================================
 # Pipeline CI/CD InfoLine Helpdesk
 #
-#   push sur main ──► tests API ─┐
+#   push sur main ──► tests API ─────┐
+#                    Terraform validate ─┤
 #                    tests front ─┴─► images Docker (GHCR, tag sha-xxxxxxx)
 #                                     └─► TEST ─► STAGING ─► (validation manuelle) ─► PROD
 #   Une étape échoue  ──► le pipeline s'arrête  ──► une issue GitHub est ouverte automatiquement
@@ -34,6 +35,24 @@ env:
 
 jobs:
   # ---------------------------------------------------------- CI
+  # Infrastructure as Code (AT1) : format + validation des 3 projets Terraform.
+  # Aucun accès AWS : "init -backend=false" télécharge seulement les modules et providers.
+  validate-iac:
+    name: Terraform (fmt + validate)
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        dir: [at1-iac/s3-backend, at1-iac/eks, at1-iac/lambda]
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
+
   test-api:
     name: Tests API (JUnit + PostgreSQL)
     runs-on: ubuntu-latest
@@ -79,7 +98,7 @@ jobs:
   # ---------------------------------------------------------- Images
   build-images:
     name: Images Docker -> GHCR
-    needs: [test-api, test-front]
+    needs: [test-api, test-front, validate-iac]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     outputs:
@@ -171,7 +190,7 @@ jobs:
   # ---------------------------------------------------------- Remontée des dysfonctionnements
   report-failure:
     name: Signaler l'échec aux développeurs
-    needs: [test-api, test-front, build-images, deploy-test, deploy-staging, deploy-prod]
+    needs: [test-api, test-front, validate-iac, build-images, deploy-test, deploy-staging, deploy-prod]
     if: failure() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:

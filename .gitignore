@@ -23,3 +23,8 @@ kubeconfig*
 # Lambda build artifacts
 **/*.zip
 **/out.json
+# Terraform : valeurs propres à un compte AWS (jamais dans Git)
+*.tfvars
+!*.tfvars.example
+backend.hcl
+.terraform/
