@@ -45,4 +45,4 @@ pipeline:
       suppress_type_name: on         # obligatoire avec Elasticsearch 8
       replace_dots: on               # "app.kubernetes.io/name" -> "app_kubernetes_io/name" (évite les conflits de mapping)
       trace_error: on                # affiche la réponse d'Elasticsearch en cas de rejet
-      retry_limit: 5
+      retry_limit: no_limits         # garde les logs tant qu'Elasticsearch est indisponible (ex. au démarrage)
