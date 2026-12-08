@@ -1,0 +1,52 @@
+# ============================================================
+# Overlay "cloud" : la MÊME application, déployée sur le cluster EKS (AWS) créé par at1-iac/eks.
+# Il reprend la base, comme test / staging / prod, et ne change QUE ce qui diffère dans le cloud :
+#   - pas de Traefik sur EKS : l'Ingress est retiré, le front est publié par un load balancer AWS ;
+#   - les volumes PostgreSQL sont des volumes EBS (StorageClass gp3 par défaut, at1-iac/eks/k8s).
+# Déploiement (pipeline, job "Déploiement CLOUD") : ./scripts/deploy.sh cloud sha-xxxxxxx
+# ============================================================
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: infoline-cloud
+
+# Le namespace n'est PAS créé par le pipeline : le rôle AWS du pipeline n'est administrateur
+# que de l'intérieur de infoline-cloud (moindre privilège). Il est créé une fois, avec le Secret
+# des mots de passe, par : ./scripts/create-secrets.sh cloud   (namespace.yaml sert à cette étape)
+resources:
+  - ../../base
+
+configMapGenerator:
+  - name: infoline-config
+    literals:
+      - APP_ENVIRONMENT=cloud
+
+replicas:
+  - name: api
+    count: 2
+  - name: front
+    count: 2
+
+patches:
+  # Pas de contrôleur Ingress sur EKS : on retire l'Ingress...
+  - target: { kind: Ingress, name: infoline }
+    patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: infoline
+  # ... et le front devient accessible par un load balancer AWS (adresse publique *.elb.amazonaws.com)
+  - target: { kind: Service, name: front }
+    patch: |-
+      - op: replace
+        path: /spec/type
+        value: LoadBalancer
+
+images:
+  - name: infoline-api
+    newName: ghcr.io/andybalancourt3006-svg/infoline-api
+    newTag: local
+  - name: infoline-front
+    newName: ghcr.io/andybalancourt3006-svg/infoline-front
+    newTag: local

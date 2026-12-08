@@ -5,10 +5,11 @@
 # Usage : ./scripts/create-secrets.sh test|staging|prod
 # ============================================================
 set -euo pipefail
-ENV="${1:?Usage: $0 test|staging|prod}"
+ENV="${1:?Usage: $0 test|staging|prod|cloud}"
 NS="infoline-${ENV}"
 
-kubectl create namespace "$NS" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+if [ "$ENV" = cloud ]; then kubectl apply -f "$(dirname "$0")/../deploy/k8s/overlays/cloud/namespace.yaml" >/dev/null; else
+  kubectl create namespace "$NS" --dry-run=client -o yaml | kubectl apply -f - >/dev/null; fi
 
 if kubectl -n "$NS" get secret infoline-db >/dev/null 2>&1; then
   echo "Le secret infoline-db existe déjà dans $NS : rien à faire (on ne change pas les mots de passe d'une base existante)."

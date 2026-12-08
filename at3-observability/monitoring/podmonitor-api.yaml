@@ -1,0 +1,16 @@
+# Prometheus lit les métriques de l'API (/actuator/prometheus) dans les 3 environnements.
+# PodMonitor : on cible directement les pods "app: api" sur leur port nommé "http" (8080).
+# Le front (Nginx) ne relaie que /api : /actuator n'est pas accessible depuis l'extérieur.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: infoline-api
+spec:
+  namespaceSelector:
+    matchNames: [infoline-test, infoline-staging, infoline-prod]
+  selector:
+    matchLabels: { app: api }
+  podMetricsEndpoints:
+    - port: http
+      path: /actuator/prometheus
+      interval: 15s

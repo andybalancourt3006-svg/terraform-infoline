@@ -1,0 +1,49 @@
+# ============================================================
+# Alertes InfoLine (évaluées par Prometheus, envoyées à Alertmanager)
+# Chaque alerte porte l'environnement (namespace) et un texte qui dit quoi faire.
+# ============================================================
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: infoline-alertes
+spec:
+  groups:
+    - name: infoline
+      rules:
+        # 1. Plus aucun pod de l'API prêt : l'application est hors service pour les utilisateurs.
+        - alert: InfolineApiIndisponible
+          expr: kube_deployment_status_replicas_available{namespace=~"infoline-.*", deployment="api"} == 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "API InfoLine indisponible dans {{ $labels.namespace }}"
+            description: "Aucun pod api prêt depuis 1 minute. Vérifier : kubectl -n {{ $labels.namespace }} get pods ; rollout undo si la dernière version est en cause."
+        # 2. Prometheus n'arrive plus à lire les métriques d'un pod de l'API.
+        - alert: InfolineApiMetriquesAbsentes
+          expr: up{job=~".*infoline-api.*"} == 0
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Métriques de l'API absentes ({{ $labels.namespace }}/{{ $labels.pod }})"
+            description: "Le pod ne répond plus sur /actuator/prometheus depuis 2 minutes."
+        # 3. Plus de 5 % de réponses en erreur serveur (5xx) sur 5 minutes.
+        - alert: InfolineErreurs5xx
+          expr: |
+            sum by (namespace) (rate(http_server_requests_seconds_count{application="infoline-api", status=~"5.."}[5m]))
+              / sum by (namespace) (rate(http_server_requests_seconds_count{application="infoline-api"}[5m])) > 0.05
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Plus de 5 % d'erreurs 5xx sur l'API ({{ $labels.namespace }})"
+            description: "Taux d'erreur : {{ $value | humanizePercentage }}. Consulter les logs dans Kibana (index infoline-*)."
+        # 4. Un pod redémarre en boucle (comme l'incident de démarrage du 06/12).
+        - alert: InfolinePodRedemarrages
+          expr: increase(kube_pod_container_status_restarts_total{namespace=~"infoline-.*"}[15m]) > 2
+          labels:
+            severity: warning
+          annotations:
+            summary: "Le pod {{ $labels.pod }} redémarre en boucle ({{ $labels.namespace }})"
+            description: "Plus de 2 redémarrages en 15 minutes. Voir : kubectl -n {{ $labels.namespace }} logs {{ $labels.pod }} --previous"

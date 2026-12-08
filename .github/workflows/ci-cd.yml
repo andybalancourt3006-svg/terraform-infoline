@@ -4,7 +4,8 @@
 #   push sur main ──► tests API ─────┐
 #                    Terraform validate ─┤
 #                    tests front ─┴─► images Docker (GHCR, tag sha-xxxxxxx)
-#                                     └─► TEST ─► STAGING ─► (validation manuelle) ─► PROD
+#                                     └─► TEST ─► STAGING ─┬─► (validation manuelle) ─► PROD (K3s)
+#                                                          └─► (validation manuelle) ─► CLOUD (AWS EKS, si CLOUD_ENABLED)
 #   Une étape échoue  ──► le pipeline s'arrête  ──► une issue GitHub est ouverte automatiquement
 #
 #   Pull request ou autre branche que main : seulement les tests (aucune image, aucun déploiement).
@@ -187,10 +188,61 @@ jobs:
       - name: Vérification (lecture seule, sans créer de données)
         run: ./scripts/smoke-test.sh prod "${{ needs.build-images.outputs.tag }}" lecture-seule
 
+  # ---------------------------------------------------------- CD vers le cloud (AWS EKS)
+  # La MÊME image, validée en STAGING, est déployée sur le cluster EKS créé par Terraform (at1-iac/eks).
+  #  - Connexion à AWS par OIDC : aucune clé AWS n'est stockée dans GitHub (identifiants temporaires).
+  #  - Environnement GitHub "cloud" protégé : approbation manuelle, comme la prod.
+  #  - Le job ne tourne que si la variable CLOUD_ENABLED vaut "true" : quand le cluster est détruit
+  #    (pour ne pas payer), le job est simplement ignoré et le pipeline reste vert.
+  deploy-cloud:
+    name: Déploiement CLOUD (AWS EKS)
+    needs: [build-images, deploy-staging]
+    if: github.ref == 'refs/heads/main' && vars.CLOUD_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write     # demander à GitHub le jeton OIDC échangé contre un rôle AWS temporaire
+    environment:
+      name: cloud
+    env:
+      AWS_REGION: eu-west-1
+      CLUSTER_NAME: infoline-eks
+    steps:
+      - uses: actions/checkout@v4
+      - name: Connexion à AWS (OIDC, sans clé)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Connexion au cluster EKS
+        run: |
+          aws sts get-caller-identity --query Arn --output text
+          aws eks update-kubeconfig --region "$AWS_REGION" --name "$CLUSTER_NAME"
+          kubectl -n infoline-cloud get pods
+      - name: Vérifier les outils (kubectl, kustomize)
+        run: |
+          if ! command -v kustomize; then
+            mkdir -p "$HOME/bin" && cd "$HOME/bin"
+            curl -sSL https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.7.1/kustomize_v5.7.1_linux_amd64.tar.gz | tar xz
+            echo "$HOME/bin" >> "$GITHUB_PATH"
+          fi
+          kubectl version --client
+      - name: Déployer dans le cloud
+        run: ./scripts/deploy.sh cloud "${{ needs.build-images.outputs.tag }}"
+      - name: Tests de fumée dans le cloud
+        run: ./scripts/smoke-test.sh cloud "${{ needs.build-images.outputs.tag }}"
+      - name: Adresse publique de l'application
+        run: |
+          for i in $(seq 1 30); do
+            H=$(kubectl -n infoline-cloud get svc front -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
+            [ -n "$H" ] && break; sleep 10
+          done
+          echo "Application dans le cloud : http://${H:-adresse-pas-encore-attribuee}" | tee -a "$GITHUB_STEP_SUMMARY"
+
   # ---------------------------------------------------------- Remontée des dysfonctionnements
   report-failure:
     name: Signaler l'échec aux développeurs
-    needs: [test-api, test-front, validate-iac, build-images, deploy-test, deploy-staging, deploy-prod]
+    needs: [test-api, test-front, validate-iac, build-images, deploy-test, deploy-staging, deploy-prod, deploy-cloud]
     if: failure() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:

@@ -1,0 +1,54 @@
+# ============================================================
+# AT3 — Métriques et alertes : chart Helm kube-prometheus-stack (Prometheus, Alertmanager, Grafana,
+# kube-state-metrics, node-exporter), réglé pour un K3s sur un seul poste (WSL2) : peu de mémoire,
+# 2 jours d'historique, et sans les cibles que K3s n'expose pas (etcd, scheduler, controller-manager...).
+#   helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
+#     -n monitoring --create-namespace -f at3-observability/monitoring/values.yaml
+# ============================================================
+prometheus:
+  prometheusSpec:
+    retention: 2d
+    resources:
+      requests: { cpu: 100m, memory: 400Mi }
+      limits:   { memory: 1Gi }
+    # Prendre en compte les PodMonitor / PrometheusRule de ce dossier, quel que soit leur label "release"
+    podMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+      limits:   { memory: 128Mi }
+
+grafana:
+  # Mot de passe administrateur : Secret créé à la main, jamais écrit dans Git (voir le guide)
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits:   { memory: 256Mi }
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard   # charge automatiquement les tableaux de bord (ConfigMap portant ce label)
+      searchNamespace: monitoring
+
+kube-state-metrics:
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits:   { memory: 128Mi }
+
+prometheus-node-exporter:
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits:   { memory: 64Mi }
+
+# Composants que K3s regroupe dans un seul processus : non joignables séparément
+kubeEtcd:              { enabled: false }
+kubeControllerManager: { enabled: false }
+kubeScheduler:         { enabled: false }
+kubeProxy:             { enabled: false }

@@ -24,3 +24,14 @@ variable "node_count" {
   type    = number
   default = 2
 }
+
+variable "github_repository" {
+  type    = string
+  default = "andybalancourt3006-svg/terraform-infoline"
+}
+
+variable "create_github_oidc_provider" {
+  description = "false si le fournisseur OIDC GitHub existe déjà dans le compte AWS"
+  type        = bool
+  default     = true
+}
